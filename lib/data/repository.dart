@@ -156,7 +156,29 @@ class EmeRepository {
     return list;
   }
 
-  Future<SearchResult> search(String module, SearchQuery q) async {
+  /// The dialog tabs configured for [moduleId], in display order.
+  Future<List<EntityTab>> entityTabs(String moduleId) async {
+    final res = await api.postJson('lists/search/view', {
+      'page': '1',
+      'hitsperpage': '100',
+      'query': {
+        'terms': [
+          {'field': 'moduleid', 'operation': 'exact', 'value': moduleId},
+        ],
+      },
+    });
+    return [
+        for (final r in res['results'] as List? ?? const [])
+          if (r is Json) EntityTab(r),
+      ].where((t) => t.visible).toList()
+      ..sort((a, b) => a.ordering.compareTo(b.ordering));
+  }
+
+  Future<SearchResult> search(
+    String module,
+    SearchQuery q, {
+    bool thumbnails = true,
+  }) async {
     final body = q.toRequest(module);
     Json res;
     if (_listsOnly.contains(module)) {
@@ -175,7 +197,7 @@ class EmeRepository {
       for (final h in res['results'] as List? ?? const [])
         if (h is Json) h,
     ];
-    if (module != 'asset') await _attachThumbnails(hits);
+    if (thumbnails && module != 'asset') await _attachThumbnails(hits);
     return SearchResult(
       hits: hits,
       total: int.tryParse('${r['totalhits']}') ?? hits.length,

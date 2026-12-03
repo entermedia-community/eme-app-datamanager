@@ -53,6 +53,32 @@ class AppSection {
   );
 }
 
+/// One tab of the entity dialog: a row of the `view` table.
+class EntityTab {
+  EntityTab(this.raw);
+  final Json raw;
+
+  String get id => '${raw['id']}';
+  String get name {
+    final n = localized(raw['name']);
+    return n.isNotEmpty ? n : id;
+  }
+
+  String get renderType => valueIds(raw['rendertype']).firstOrNull ?? 'data';
+
+  /// Module listed by a submodule tab.
+  String? get renderTable => valueIds(raw['rendertable']).firstOrNull;
+
+  /// Field of [renderTable] matched against the record's [internalId] value.
+  String? get externalId => valueIds(raw['renderexternalid']).firstOrNull;
+  String get internalId =>
+      valueIds(raw['renderinternalid']).firstOrNull ?? 'id';
+
+  int get ordering => int.tryParse('${raw['ordering'] ?? ''}') ?? 0;
+  bool get visible =>
+      '${raw['systemdefined']}' != 'true' && '${raw['deleted']}' != 'true';
+}
+
 /// Field definition from `settings/datamanager/fields/listfields`.
 class FieldDef {
   FieldDef(this.raw);

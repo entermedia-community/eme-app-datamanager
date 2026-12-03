@@ -61,6 +61,14 @@ final categoryTreeProvider = FutureProvider<CategoryNode>((ref) {
   return ref.watch(repositoryProvider).categoryTree();
 });
 
+final entityTabsProvider = FutureProvider.family<List<EntityTab>, String>((
+  ref,
+  moduleId,
+) {
+  ref.watch(_sessionKeyProvider);
+  return ref.watch(repositoryProvider).entityTabs(moduleId);
+});
+
 final recordProvider = FutureProvider.family<Json, ({String type, String id})>((
   ref,
   key,
@@ -75,7 +83,7 @@ final versionsProvider = FutureProvider.family<List<Json>, String>((
   return ref.watch(repositoryProvider).versions(assetId);
 });
 
-enum ViewMode { table, grid, column }
+enum ViewMode { table, grid }
 
 class ModuleViewState {
   const ModuleViewState({
@@ -146,10 +154,8 @@ class ModuleViewController extends Notifier<ModuleViewState> {
     selected: {},
   );
 
-  void setPage(int page) => state = state.copyWith(
-    query: state.query.copyWith(page: page),
-    selected: {},
-  );
+  void setPage(int page) =>
+      state = state.copyWith(query: state.query.copyWith(page: page));
 
   void setPageSize(int size) {
     ref.read(sharedPrefsProvider).setInt('pagesize', size);
@@ -190,8 +196,10 @@ class ModuleViewController extends Notifier<ModuleViewState> {
     );
   }
 
-  void clearFilters() =>
-      state = state.copyWith(query: state.query.copyWith(filters: {}, page: 1));
+  void clearFilters() => state = state.copyWith(
+    query: state.query.copyWith(filters: {}, page: 1),
+    selected: {},
+  );
 
   void toggleSelected(String id) {
     final s = {...state.selected};

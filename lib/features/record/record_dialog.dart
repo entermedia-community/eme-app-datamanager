@@ -51,23 +51,12 @@ class RecordDialog extends ConsumerStatefulWidget {
   ConsumerState<RecordDialog> createState() => _RecordDialogState();
 }
 
-class _RecordDialogState extends ConsumerState<RecordDialog>
-    with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(
-    length: widget.recordId == null ? 1 : 2,
-    vsync: this,
-  );
+class _RecordDialogState extends ConsumerState<RecordDialog> {
   late var _editing = widget.recordId == null;
   var _saving = false;
   var _showAll = false;
   String? _error;
   Map<String, FieldValue>? _values;
-
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
-  }
 
   List<FieldDef> _editableFields(List<FieldDef> defs, Json record) {
     if (defs.isEmpty) {
@@ -178,101 +167,136 @@ class _RecordDialogState extends ConsumerState<RecordDialog>
         ? 'New ${module?.name() ?? ''}'
         : (record?.title() ?? '…');
 
+    final tabsAsync = widget.recordId == null
+        ? const AsyncData<List<EntityTab>>([])
+        : ref.watch(entityTabsProvider(widget.moduleId));
+    final tabs = _dialogTabs(tabsAsync.value ?? const []);
+
     return Dialog(
       insetPadding: const EdgeInsets.all(24),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
-        width: size.width.clamp(320, 1100),
-        height: size.height.clamp(400, 820),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              color: c.shell,
-              padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        moduleIcon(module, filled: true),
-                        size: 16,
-                        color: context.scheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        module?.name() ?? widget.moduleId,
-                        style: TextStyle(color: c.muted, fontSize: 13),
-                      ),
-                      Icon(Ph.caretRight, size: 11, color: c.muted),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          title,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.text.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+        // Fills the window up to the inset, so it still reads as a dialog.
+        width: size.width,
+        height: size.height,
+        child: DefaultTabController(
+          // A new controller once the configured tabs arrive.
+          key: ValueKey(tabs.map((t) => t.id).join(',')),
+          length: tabs.length,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                color: c.shell,
+                padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          moduleIcon(module, filled: true),
+                          size: 16,
+                          color: context.scheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          module?.name() ?? widget.moduleId,
+                          style: TextStyle(color: c.muted, fontSize: 13),
+                        ),
+                        Icon(Ph.caretRight, size: 11, color: c.muted),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            title,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.text.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Ph.x, size: 15),
-                      ),
-                    ],
-                  ),
-                  TabBar(
-                    controller: _tabs,
-                    isScrollable: true,
-                    tabAlignment: TabAlignment.start,
-                    tabs: [
-                      Tab(
-                        text: widget.recordId == null
-                            ? 'Details'
-                            : module?.name() ?? 'Details',
-                      ),
-                      if (widget.recordId != null) const Tab(text: 'Files'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: switch ((fieldsAsync, recordAsync)) {
-                (AsyncValue(isLoading: true, hasValue: false), _) ||
-                (
-                  _,
-                  AsyncValue(isLoading: true, hasValue: false),
-                ) => const Center(
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                (_, AsyncValue(:final error?)) => ErrorState(error: error),
-                _ => TabBarView(
-                  controller: _tabs,
-                  children: [
-                    _editing
-                        ? _form(
-                            _editableFields(
-                              fieldsAsync.value ?? const [],
-                              record ?? {},
-                            ),
-                            record ?? {},
-                          )
-                        : _details(fieldsAsync.value ?? const [], record ?? {}),
-                    if (widget.recordId != null)
-                      _FilesTab(
-                        moduleId: widget.moduleId,
-                        record: record ?? {},
-                      ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Ph.x, size: 15),
+                        ),
+                      ],
+                    ),
+                    TabBar(
+                      isScrollable: true,
+                      tabAlignment: TabAlignment.start,
+                      tabs: [for (final t in tabs) Tab(text: t.name)],
+                    ),
                   ],
                 ),
-              },
-            ),
-          ],
+              ),
+              Expanded(
+                child: switch ((fieldsAsync, recordAsync)) {
+                  _ when tabsAsync.isLoading && !tabsAsync.hasValue =>
+                    const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  (AsyncValue(isLoading: true, hasValue: false), _) ||
+                  (
+                    _,
+                    AsyncValue(isLoading: true, hasValue: false),
+                  ) => const Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  (_, AsyncValue(:final error?)) => ErrorState(error: error),
+                  _ => TabBarView(
+                    children: [
+                      for (final t in tabs)
+                        _tabBody(
+                          t,
+                          fieldsAsync.value ?? const [],
+                          record ?? {},
+                        ),
+                    ],
+                  ),
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  /// The configured tabs, always with somewhere to see the record's fields.
+  List<EntityTab> _dialogTabs(List<EntityTab> configured) {
+    final details = EntityTab({'id': '_details', 'name': 'Details'});
+    if (widget.recordId == null) return [details];
+    if (configured.isEmpty) {
+      return [
+        details,
+        EntityTab({
+          'id': '_files',
+          'name': 'Files',
+          'rendertype': 'entitymedia',
+        }),
+      ];
+    }
+    return [
+      if (!configured.any((t) => t.renderType == 'data')) details,
+      ...configured,
+    ];
+  }
+
+  Widget _tabBody(EntityTab tab, List<FieldDef> defs, Json record) {
+    return switch (tab.renderType) {
+      'data' =>
+        _editing
+            ? _form(_editableFields(defs, record), record)
+            : _details(defs, record),
+      'entitymedia' ||
+      'entityupload' => _FilesTab(moduleId: widget.moduleId, record: record),
+      'entitysubmodules' || 'table' => _RelatedTab(tab: tab, record: record),
+      _ => EmptyState(
+        icon: Ph.warning,
+        title: tab.name,
+        message: 'This tab is not available in this app yet.',
+      ),
+    };
   }
 
   Widget _details(List<FieldDef> defs, Json record) {
@@ -612,5 +636,75 @@ class _FilesTab extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+/// Records of another module that point back at this one.
+class _RelatedTab extends ConsumerWidget {
+  const _RelatedTab({required this.tab, required this.record});
+  final EntityTab tab;
+  final Json record;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final module = tab.renderTable;
+    final field = tab.externalId;
+    final value = valueIds(record[tab.internalId]).firstOrNull;
+    const none = EmptyState(
+      icon: Ph.magnifyingGlass,
+      title: 'No records found',
+    );
+    if (module == null || field == null || value == null) return none;
+    return ref
+        .watch(
+          adhocSearchProvider((
+            module: module,
+            query: SearchQuery(
+              hitsPerPage: 200,
+              terms: [
+                {'field': field, 'operation': 'exact', 'value': value},
+              ],
+            ),
+          )),
+        )
+        .when(
+          loading: () =>
+              const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          error: (e, _) => ErrorState(error: e),
+          data: (r) => r.hits.isEmpty
+              ? none
+              : GridView.builder(
+                  padding: const EdgeInsets.all(24),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 200,
+                    mainAxisSpacing: 14,
+                    crossAxisSpacing: 14,
+                    childAspectRatio: 0.82,
+                  ),
+                  itemCount: r.hits.length,
+                  itemBuilder: (_, i) => GridCard(
+                    moduleId: module,
+                    record: r.hits[i],
+                    selected: false,
+                    onSelect: () {},
+                    onOpen: () {
+                      if (module != 'asset') {
+                        showRecordDialog(
+                          context,
+                          moduleId: module,
+                          recordId: r.hits[i].id,
+                        );
+                        return;
+                      }
+                      ref.read(viewerNavigationProvider.notifier).set([
+                        for (final h in r.hits) h.id,
+                      ]);
+                      final router = GoRouter.of(context);
+                      Navigator.pop(context);
+                      router.push('/asset/${r.hits[i].id}');
+                    },
+                  ),
+                ),
+        );
   }
 }

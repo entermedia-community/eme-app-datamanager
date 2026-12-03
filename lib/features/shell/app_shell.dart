@@ -83,8 +83,8 @@ class AppShell extends ConsumerWidget {
                   Expanded(
                     child: Column(
                       children: [
-                        _TopBar(current: current, showMenu: !wide),
                         _EntityTabs(current: current),
+                        _TopBar(current: current, showMenu: !wide),
                         Expanded(child: child),
                       ],
                     ),
@@ -479,8 +479,6 @@ class _TopBar extends ConsumerWidget {
               ),
             ),
           ),
-          const _GlobalSearchButton(),
-          const SizedBox(width: 8),
           FilledButton.icon(
             onPressed: () =>
                 pickAndUpload(context, ref, targetFor(ref, current)),
@@ -596,7 +594,6 @@ class _EntityTabs extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sections = ref.watch(appSectionsProvider).value ?? const [];
-    if (sections.isEmpty) return const SizedBox.shrink();
     final c = context.colors;
     return Container(
       height: 48,
@@ -604,12 +601,20 @@ class _EntityTabs extends ConsumerWidget {
         color: c.shell,
         border: Border(bottom: BorderSide(color: c.shellBorder)),
       ),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
         children: [
-          for (final s in sections)
-            _EntityPill(section: s, active: s.moduleId == current),
+          Expanded(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              children: [
+                for (final s in sections)
+                  _EntityPill(section: s, active: s.moduleId == current),
+              ],
+            ),
+          ),
+          const _GlobalSearchButton(),
+          const SizedBox(width: 16),
         ],
       ),
     );

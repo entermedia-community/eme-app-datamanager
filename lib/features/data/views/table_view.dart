@@ -51,7 +51,11 @@ class ResultsTable extends ConsumerWidget {
                 widths: widths,
                 query: view.query,
                 allSelected: allSelected,
-                onSelectAll: () => ctrl.setSelected(allSelected ? {} : ids),
+                onSelectAll: () => ctrl.setSelected(
+                  allSelected
+                      ? view.selected.difference(ids)
+                      : view.selected.union(ids),
+                ),
                 onSort: ctrl.sortBy,
               ),
               Expanded(

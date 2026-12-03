@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../data/models.dart';
 import '../../data/providers.dart';
-import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../record/record_dialog.dart';
@@ -15,8 +14,8 @@ import '../upload/upload_panel.dart';
 import '../upload/upload_queue.dart';
 import 'columns.dart';
 import 'folders_panel.dart';
+import 'selection_bar.dart';
 import 'summary_panel.dart';
-import 'views/column_view.dart';
 import 'views/grid_view.dart';
 import 'views/table_view.dart';
 
@@ -61,16 +60,14 @@ class _ModulePageState extends ConsumerState<ModulePage> {
     final view = ref.watch(moduleViewProvider(moduleId));
     final results = ref.watch(searchResultsProvider(moduleId));
     final width = MediaQuery.sizeOf(context).width;
-    final showFolders =
-        isAsset && width >= 1100 && view.viewMode != ViewMode.column;
-    final showSummary =
-        view.showSummary && width >= 1250 && view.viewMode != ViewMode.column;
+    final showFolders = isAsset && width >= 1100;
+    final showSummary = view.showSummary && width >= 1250;
     final target = isAsset ? targetFor(ref, 'asset') : targetFor(ref, moduleId);
 
     return Column(
       children: [
         _Toolbar(moduleId: moduleId),
-        if (view.selected.isNotEmpty) _SelectionBar(moduleId: moduleId),
+        if (view.selected.isNotEmpty) SelectionBar(moduleId: moduleId),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -141,7 +138,7 @@ class _ResultsBody extends ConsumerWidget {
     final query = ref.watch(
       moduleViewProvider(moduleId).select((s) => s.query),
     );
-    if (result.hits.isEmpty && viewMode != ViewMode.column) {
+    if (result.hits.isEmpty) {
       final filtered = query.text.isNotEmpty || query.activeFilterCount > 0;
       return EmptyState(
         icon: filtered ? Ph.magnifyingGlass : Ph.cloudArrowUp,
@@ -166,7 +163,6 @@ class _ResultsBody extends ConsumerWidget {
     return switch (viewMode) {
       ViewMode.table => ResultsTable(moduleId: moduleId, result: result),
       ViewMode.grid => ResultsGrid(moduleId: moduleId, result: result),
-      ViewMode.column => ColumnBrowser(moduleId: moduleId, result: result),
     };
   }
 }
@@ -339,7 +335,6 @@ class _ViewSwitcher extends StatelessWidget {
         children: [
           btn(ViewMode.table, Ph.table, 'Table'),
           btn(ViewMode.grid, Ph.gridFour, 'Grid'),
-          btn(ViewMode.column, Ph.columns, 'Columns'),
         ],
       ),
     );
@@ -504,73 +499,6 @@ class _Pager extends ConsumerWidget {
           icon: const Icon(Ph.caretRight, size: 13),
         ),
       ],
-    );
-  }
-}
-
-class _SelectionBar extends ConsumerWidget {
-  const _SelectionBar({required this.moduleId});
-  final String moduleId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final selected = ref.watch(
-      moduleViewProvider(moduleId).select((s) => s.selected),
-    );
-    final ctrl = ref.read(moduleViewProvider(moduleId).notifier);
-    final s = context.scheme;
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      color: context.colors.accentSoft,
-      child: Row(
-        children: [
-          Icon(Ph.checkSquare, size: 15, color: s.primary),
-          const SizedBox(width: 10),
-          Text(
-            '${selected.length} selected',
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(width: 16),
-          TextButton(
-            onPressed: () => ctrl.setSelected({}),
-            child: const Text('Clear'),
-          ),
-          const Spacer(),
-          TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: s.error),
-            onPressed: () async {
-              final ok = await confirm(
-                context,
-                title:
-                    'Delete ${selected.length} item${selected.length == 1 ? '' : 's'}?',
-                message: 'This cannot be undone.',
-              );
-              if (!ok) return;
-              final repo = ref.read(repositoryProvider);
-              var failed = 0;
-              for (final id in selected) {
-                try {
-                  await repo.deleteRecord(moduleId, id);
-                } catch (_) {
-                  failed++;
-                }
-              }
-              ctrl.setSelected({});
-              ref.invalidate(searchResultsProvider(moduleId));
-              if (context.mounted) {
-                showMessage(
-                  context,
-                  failed == 0 ? 'Deleted' : '$failed could not be deleted',
-                  error: failed > 0,
-                );
-              }
-            },
-            icon: const Icon(Ph.trash, size: 14),
-            label: const Text('Delete'),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -515,7 +515,7 @@ class _PdfView extends ConsumerWidget {
           sourceName: '${asset.id}.pdf',
           params: const PdfViewerParams(
             backgroundColor: Colors.transparent,
-            margin: 16,
+            boundaryMargin: EdgeInsets.all(16),
           ),
         ),
       ),

@@ -121,7 +121,15 @@ class _SideRail extends ConsumerWidget {
           const SizedBox(height: 14),
           InkWell(
             onTap: () => context.go('/'),
-            child: const BrandMark(size: 16, showText: false),
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(
+              width: 48,
+              height: 24,
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: BrandMark(size: 16, showText: false),
+              ),
+            ),
           ),
           const SizedBox(height: 18),
           _RailButton(

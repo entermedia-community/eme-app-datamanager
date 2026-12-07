@@ -8,7 +8,7 @@ final sharedPrefsProvider = Provider<SharedPreferences>(
   (ref) => throw UnimplementedError('sharedPrefsProvider must be overridden'),
 );
 
-const defaultServerUrl = 'http://localhost:8080';
+const defaultServerUrl = String.fromEnvironment('SITEROOT', defaultValue: 'http://localhost:8080');
 
 Map<String, dynamic> _sdkSettings(String serverUrl) => {
   'mediadb': '$serverUrl/site/mediadb',

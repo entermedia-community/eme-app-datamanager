@@ -1,23 +1,29 @@
-#!/bin/bash
-# ./build.sh <dest> [https://host]  production web (wasm) build, copied to <dest>
-#                                   (replaces its contents), e.g.
-#                                   ./build.sh ../airandes-server/webapp/site/app
-#                                   Server defaults to https://appmaker.eme.world
+#!/usr/bin/env bash
 
-set -e
+# ./build.sh <dest> <https://host>  production web (wasm) build, copied to <dest>
+#                                   (replaces its contents)
 
-DEST="${1%/}"
-SITEROOT="$2"
-SITEROOT="${SITEROOT%/}"
-if [[ -z "$DEST" || ! "$SITEROOT" =~ '^https?://' ]]; then
-  echo "Usage: ./build.sh <dest> [https://host]   (destination directory, production server URL) $1 $2" >&2
+set -euo pipefail
+
+DEST="${1:-}"
+SITEROOT="${2:-}"
+re='^https?://'
+
+if [[ -z "$DEST" || ! "$SITEROOT" =~ $re ]]; then
+  echo "Usage: $0 <dest> <https://host>   (destination directory, production server URL)" >&2
   exit 1
 fi
 
-cd "${0:a:h}"
+# Resolve the script's real directory (handles symlinks safely on Linux)
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+cd -- "$SCRIPT_DIR"
 
-if [[ ! -d "${DEST:h}" ]]; then
-  echo "Missing ${DEST:h}: is the server checked out next to this repo?" >&2
+# Strip any trailing slashes from DEST (except if DEST is '/')
+[[ "$DEST" != "/" ]] && DEST="${DEST%/}"
+
+DEST_PARENT="$(dirname -- "$DEST")"
+if [[ ! -d "$DEST_PARENT" ]]; then
+  echo "Missing $DEST_PARENT: is the server checked out next to this repo?" >&2
   exit 1
 fi
 
@@ -29,14 +35,30 @@ if [[ "$DEST" != *webapp/* ]]; then
 fi
 BASE_HREF="/${DEST#*webapp/}/"
 
+# Hardcoded Flutter SDK location
+FLUTTER_BIN="/home/entermedia/sdks/flutter/bin/flutter"
+export PATH="/home/entermedia/sdks/flutter/bin:$PATH"
+
+if [[ ! -x "$FLUTTER_BIN" ]]; then
+  echo "Error: Flutter binary not found or not executable at $FLUTTER_BIN" >&2
+  exit 1
+fi
+
+if ! command -v rsync &>/dev/null; then
+  echo "Error: 'rsync' is required but not installed." >&2
+  exit 1
+fi
+
 # GOOGLE_MAP_API_KEY for the track map; without .env the map is left out.
 ENV_FILE=()
-[[ -f .env ]] && ENV_FILE=(--dart-define-from-file=.env)
+if [[ -f .env ]]; then
+  ENV_FILE=(--dart-define-from-file=.env)
+fi
 
-flutter build web --release --wasm --base-href "$BASE_HREF" $ENV_FILE \
-  --dart-define=SITEROOT=$SITEROOT
+"$FLUTTER_BIN" build web --release --wasm --base-href "$BASE_HREF" "${ENV_FILE[@]}" \
+  --dart-define=SITEROOT="$SITEROOT"
 
-# Only reached if the build succeeded (set -e). --delete drops stale files.
-mkdir -p "$DEST"
+# Only reached if the build succeeded. --delete drops stale files.
+mkdir -p -- "$DEST"
 rsync -a --delete --exclude=.DS_Store build/web/ "$DEST/"
-echo "Copied to ${DEST:a}"
+echo "Copied to $(realpath "$DEST")"

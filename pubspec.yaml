@@ -1,6 +1,6 @@
 name: eme_data_app
 description: "A new Flutter project."
-publish_to: 'none'
+publish_to: "none"
 version: 0.1.0+1
 
 environment:
@@ -20,9 +20,9 @@ dependencies:
     sdk: flutter
   flutter_riverpod: ^3.5.0
   go_router: ^18.1.4
-  google_fonts: ^6.3.0
+  google_fonts: ^9.0.0
   intl: ^0.20.3
-  pdfrx: ^2.13.0
+  pdfrx: ^3.4.2
   shared_preferences: ^2.5.6
   url_launcher: ^6.3.3
   web: ^1.1.2

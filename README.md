@@ -15,8 +15,9 @@ A Flutter web front end for managing data on an EME server (`/site/mediadb/servi
 ## Run
 
 ```bash
+#flutter upgrade --force
 flutter pub get
-flutter run -d chrome          # or: flutter build web
+flutter run -d           # or: flutter build web
 ```
 
 The default server is `http://localhost:8080`. You can change it on the sign-in screen.

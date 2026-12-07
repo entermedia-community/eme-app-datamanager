@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/bin/bash
 # ./build.sh <dest> [https://host]  production web (wasm) build, copied to <dest>
 #                                   (replaces its contents), e.g.
 #                                   ./build.sh ../airandes-server/webapp/site/app
@@ -7,10 +7,10 @@
 set -e
 
 DEST="${1%/}"
-SITEROOT="${2:-https://appmaker.eme.world}"
+SITEROOT="$2"
 SITEROOT="${SITEROOT%/}"
 if [[ -z "$DEST" || ! "$SITEROOT" =~ '^https?://' ]]; then
-  echo "Usage: ./build.sh <dest> [https://host]   (destination directory, production server URL)" >&2
+  echo "Usage: ./build.sh <dest> [https://host]   (destination directory, production server URL) $1 $2" >&2
   exit 1
 fi
 

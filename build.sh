@@ -33,11 +33,11 @@ if [[ "$DEST" != *webapp/* ]]; then
   echo "DEST must live under the server's webapp/ directory: $DEST" >&2
   exit 1
 fi
-BASE_HREF="/${DEST#*webapp/}/"
+BASE_HREF="/site/appmaker/"
 
 # Hardcoded Flutter SDK location
-FLUTTER_BIN="/home/entermedia/sdks/flutter/bin/flutter"
-export PATH="/home/entermedia/sdks/flutter/bin:$PATH"
+FLUTTER_BIN="$HOME/sdks/flutter/bin/flutter"
+export PATH="$HOME/sdks/flutter/bin:$PATH"
 
 if [[ ! -x "$FLUTTER_BIN" ]]; then
   echo "Error: Flutter binary not found or not executable at $FLUTTER_BIN" >&2
@@ -57,6 +57,8 @@ fi
 
 "$FLUTTER_BIN" build web --release --wasm --base-href "$BASE_HREF" "${ENV_FILE[@]}" \
   --dart-define=SITEROOT="$SITEROOT"
+
+echo "Build succeeded. BASE_HREF=$BASE_HREF SITEROOT=$SITEROOT"
 
 # Only reached if the build succeeded. --delete drops stale files.
 mkdir -p -- "$DEST"

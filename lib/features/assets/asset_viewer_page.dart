@@ -13,7 +13,8 @@ import '../../data/providers.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
-import '../record/record_dialog.dart';
+import '../record/record_form.dart';
+import '../record/record_sections.dart';
 
 /// Full-screen asset details: Data | Viewer | History | Download, with prev/next.
 class AssetViewerPage extends ConsumerStatefulWidget {
@@ -53,6 +54,14 @@ class _AssetViewerPageState extends ConsumerState<AssetViewerPage>
 
   void _close() => context.canPop() ? context.pop() : context.go('/m/asset');
 
+  final _dataTabKey = GlobalKey<_DataTabState>();
+
+  void _escape() {
+    // First Esc leaves edit mode; a second one closes the viewer.
+    if (_dataTabKey.currentState?.exitEditing() ?? false) return;
+    _close();
+  }
+
   @override
   Widget build(BuildContext context) {
     final asset = ref.watch(
@@ -66,7 +75,7 @@ class _AssetViewerPageState extends ConsumerState<AssetViewerPage>
       bindings: {
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _go(-1),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => _go(1),
-        const SingleActivator(LogicalKeyboardKey.escape): _close,
+        const SingleActivator(LogicalKeyboardKey.escape): _escape,
       },
       child: Focus(
         autofocus: true,
@@ -173,7 +182,7 @@ class _AssetViewerPageState extends ConsumerState<AssetViewerPage>
                     controller: _tabs,
                     physics: const NeverScrollableScrollPhysics(),
                     children: [
-                      _DataTab(asset: a, onDeleted: _close),
+                      _DataTab(key: _dataTabKey, asset: a, onDeleted: _close),
                       _ViewerTab(asset: a),
                       _HistoryTab(asset: a),
                       _DownloadTab(asset: a),
@@ -189,13 +198,32 @@ class _AssetViewerPageState extends ConsumerState<AssetViewerPage>
   }
 }
 
-class _DataTab extends ConsumerWidget {
-  const _DataTab({required this.asset, required this.onDeleted});
+class _DataTab extends ConsumerStatefulWidget {
+  const _DataTab({super.key, required this.asset, required this.onDeleted});
   final Json asset;
   final VoidCallback onDeleted;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_DataTab> createState() => _DataTabState();
+}
+
+class _DataTabState extends ConsumerState<_DataTab> {
+  var _editing = false;
+  var _formEpoch = 0;
+
+  /// Leaves edit mode; returns whether it was active.
+  bool exitEditing() {
+    if (!_editing) return false;
+    setState(() {
+      _editing = false;
+      _formEpoch++;
+    });
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final asset = widget.asset;
     final wide = MediaQuery.sizeOf(context).width >= 1000;
     final preview = Column(
       children: [
@@ -247,7 +275,7 @@ class _DataTab extends ConsumerWidget {
                         .read(repositoryProvider)
                         .deleteRecord('asset', asset.id);
                     ref.invalidate(searchResultsProvider('asset'));
-                    onDeleted();
+                    widget.onDeleted();
                   } catch (e) {
                     if (context.mounted) {
                       showMessage(context, '$e', error: true);
@@ -262,12 +290,30 @@ class _DataTab extends ConsumerWidget {
         ),
       ],
     );
-    final details = _AssetDetails(asset: asset);
+    void stopEditing() => setState(() {
+      _editing = false;
+      _formEpoch++;
+    });
+    final details = _editing
+        ? RecordForm(
+            key: ValueKey('edit-$_formEpoch'),
+            moduleId: 'asset',
+            recordId: asset.id,
+            record: asset,
+            onSaved: (_) => stopEditing(),
+            onCancel: stopEditing,
+          )
+        : SingleChildScrollView(
+            child: _AssetDetails(
+              asset: asset,
+              onEdit: () => setState(() => _editing = true),
+            ),
+          );
     if (!wide) {
-      return ListView(
+      return Column(
         children: [
           SizedBox(height: 420, child: preview),
-          details,
+          Expanded(child: details),
         ],
       );
     }
@@ -276,178 +322,34 @@ class _DataTab extends ConsumerWidget {
       children: [
         Expanded(flex: 5, child: preview),
         VerticalDivider(width: 1, color: context.scheme.outlineVariant),
-        Expanded(flex: 4, child: SingleChildScrollView(child: details)),
+        Expanded(flex: 4, child: details),
       ],
     );
   }
 }
 
-class _AssetDetails extends ConsumerWidget {
-  const _AssetDetails({required this.asset});
+class _AssetDetails extends StatelessWidget {
+  const _AssetDetails({required this.asset, this.onEdit});
   final Json asset;
+  final VoidCallback? onEdit;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.colors;
-    Widget section(
-      String title,
-      List<(String, Object?)> rows, {
-      VoidCallback? onEdit,
-    }) {
-      final seen = <String>{};
-      final visible = rows
-          .where(
-            (r) =>
-                seen.add(r.$1) &&
-                r.$2 != null &&
-                displayValue(r.$2).isNotEmpty,
-          )
-          .toList();
-      if (visible.isEmpty) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(
-                  title,
-                  style: context.text.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const Spacer(),
-                if (onEdit != null)
-                  TextButton.icon(
-                    onPressed: onEdit,
-                    icon: const Icon(Ph.pencilSimple, size: 13),
-                    label: const Text('Edit'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            for (final r in visible)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 130,
-                      child: Text(
-                        r.$1,
-                        style: TextStyle(
-                          color: c.muted,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    Expanded(child: _value(context, r.$2)),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      );
-    }
-
-    void edit() =>
-        showRecordDialog(context, moduleId: 'asset', recordId: asset.id).then((
-          _,
-        ) {
-          ref.invalidate(recordProvider((type: 'asset', id: asset.id)));
-        });
-
-    Object? fieldValue(FieldDef f) {
-      final v = asset[f.id];
-      if (v == null) return null;
-      if (f.id == 'filesize') return formatBytes(v);
-      if (f.id == 'width' && asset['height'] != null) {
-        return '$v × ${asset['height']} px';
-      }
-      if (f.id == 'height' && asset['width'] != null) return null;
-      return v;
-    }
-
-    final sections = ref.watch(viewSectionsProvider('asset'));
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+          child: Text(
             asset.title(),
             style: context.text.headlineSmall?.copyWith(
               fontWeight: FontWeight.w700,
               letterSpacing: -0.3,
             ),
           ),
-          const SizedBox(height: 22),
-          sections.when(
-            loading: () => const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-            ),
-            error: (e, _) => ErrorState(
-              error: e,
-              onRetry: () => ref.invalidate(viewSectionsProvider('asset')),
-            ),
-            data: (list) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (i, s) in list.indexed)
-                  section(s.view.name, [
-                    for (final f in s.fields) (f.label(), fieldValue(f)),
-                  ], onEdit: i == 0 ? edit : null),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _value(BuildContext context, Object? v) {
-    if (v is List) {
-      return Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final x in v)
-            if (displayValue(x).isNotEmpty && displayValue(x) != 'All')
-              Pill(displayValue(x)),
-        ],
-      );
-    }
-    if (isLanguageMap(v)) {
-      final m = v as Map;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final e in m.entries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    if (m.length > 1)
-                      TextSpan(
-                        text: '${knownLanguages[e.key] ?? e.key}: ',
-                        style: TextStyle(color: context.colors.muted),
-                      ),
-                    TextSpan(text: '${e.value}'),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      );
-    }
-    return SelectableText(
-      displayValue(v),
-      style: const TextStyle(fontSize: 14, height: 1.4),
+        ),
+        RecordViewSections(moduleId: 'asset', record: asset, onEdit: onEdit),
+      ],
     );
   }
 }

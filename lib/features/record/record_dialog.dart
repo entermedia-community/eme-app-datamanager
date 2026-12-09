@@ -13,7 +13,8 @@ import '../data/columns.dart';
 import '../data/views/grid_view.dart';
 import '../upload/upload_panel.dart';
 import '../upload/upload_queue.dart';
-import 'field_inputs.dart';
+import 'record_form.dart';
+import 'record_sections.dart';
 import '../../core/icons.dart';
 
 /// Opens a record (or a blank form when [recordId] is null).
@@ -28,20 +29,6 @@ Future<void> showRecordDialog(
   );
 }
 
-/// Fields shown first in the form, matching EME's default entity layout.
-const _priority = [
-  'name',
-  'assettitle',
-  'displayname',
-  'headline',
-  'longcaption',
-  'alternatetext',
-  'keywords',
-  'searchcategory',
-  'entity_date',
-  'editstatus',
-];
-
 class RecordDialog extends ConsumerStatefulWidget {
   const RecordDialog({super.key, required this.moduleId, this.recordId});
   final String moduleId;
@@ -53,81 +40,7 @@ class RecordDialog extends ConsumerStatefulWidget {
 
 class _RecordDialogState extends ConsumerState<RecordDialog> {
   late var _editing = widget.recordId == null;
-  var _saving = false;
-  var _showAll = false;
-  String? _error;
-  Map<String, FieldValue>? _values;
-
-  List<FieldDef> _editableFields(List<FieldDef> defs, Json record) {
-    if (defs.isEmpty) {
-      // No field definitions available: offer plain text editing of what the record has.
-      final keys = {
-        'name',
-        ...record.keys,
-      }.where((k) => !systemFields.contains(k) && !k.startsWith('_'));
-      return [
-        for (final k in keys) FieldDef({'id': k, 'name': k}),
-      ];
-    }
-    final list = defs
-        .where(
-          (f) =>
-              f.editable &&
-              !f.internal &&
-              !f.isComplex &&
-              !f.isAssetRef &&
-              !f.isCategory &&
-              !systemFields.contains(f.id),
-        )
-        .toList();
-    int rank(FieldDef f) {
-      final i = _priority.indexOf(f.id);
-      return i < 0 ? 100 : i;
-    }
-
-    list.sort((a, b) => rank(a).compareTo(rank(b)));
-    return list;
-  }
-
-  Future<void> _save(List<FieldDef> fields) async {
-    final values = _values!;
-    final payload = <String, Object?>{};
-    for (final v in values.values) {
-      if (widget.recordId == null ? true : v.dirty)
-        payload.addAll(v.toPayload());
-    }
-    payload.removeWhere(
-      (k, val) =>
-          widget.recordId == null &&
-          (val == '' || (val is List && val.isEmpty)),
-    );
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      final repo = ref.read(repositoryProvider);
-      final id = await repo.save(widget.moduleId, widget.recordId, payload);
-      ref.invalidate(searchResultsProvider(widget.moduleId));
-      ref.invalidate(recordProvider((type: widget.moduleId, id: id)));
-      if (!mounted) return;
-      if (widget.recordId == null) {
-        Navigator.pop(context);
-        showRecordDialog(context, moduleId: widget.moduleId, recordId: id);
-        showMessage(context, 'Created');
-      } else {
-        setState(() {
-          _editing = false;
-          _values = null;
-        });
-        showMessage(context, 'Saved');
-      }
-    } catch (e) {
-      setState(() => _error = '$e');
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
+  var _formEpoch = 0;
 
   Future<void> _delete(Json record) async {
     final ok = await confirm(
@@ -289,8 +202,35 @@ class _RecordDialogState extends ConsumerState<RecordDialog> {
     return switch (tab.renderType) {
       'data' =>
         _editing
-            ? _form(_editableFields(defs, record), record)
-            : _details(defs, record),
+            ? RecordForm(
+                key: ValueKey('form-$_formEpoch'),
+                moduleId: widget.moduleId,
+                recordId: widget.recordId,
+                record: record,
+                onSaved: (id) {
+                  if (widget.recordId == null) {
+                    // Creation: reopen the dialog on the new record.
+                    Navigator.pop(context);
+                    showRecordDialog(
+                      context,
+                      moduleId: widget.moduleId,
+                      recordId: id,
+                    );
+                  } else {
+                    setState(() {
+                      _editing = false;
+                      _formEpoch++;
+                    });
+                  }
+                },
+                onCancel: () => widget.recordId == null
+                    ? Navigator.pop(context)
+                    : setState(() {
+                        _editing = false;
+                        _formEpoch++;
+                      }),
+              )
+            : _viewSections(defs, record),
       'entitymedia' ||
       'entityupload' => _FilesTab(moduleId: widget.moduleId, record: record),
       'entitysubmodules' || 'table' => _RelatedTab(tab: tab, record: record),
@@ -302,7 +242,40 @@ class _RecordDialogState extends ConsumerState<RecordDialog> {
     };
   }
 
-  Widget _details(List<FieldDef> defs, Json record) {
+  /// Details grouped by the module's configured views; modules without
+  /// views fall back to the flat priority-sorted field list.
+  Widget _viewSections(List<FieldDef> defs, Json record) {
+    final sections = ref.watch(viewSectionsProvider(widget.moduleId));
+    if (sections.isLoading && !sections.hasValue) {
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    }
+    final list = sections.value ?? const <ViewSection>[];
+    if (list.isEmpty) return _flatDetails(defs, record);
+    return ListView(
+      children: [
+        RecordViewSections(
+          moduleId: widget.moduleId,
+          record: record,
+          onEdit: () => setState(() => _editing = true),
+          actions: [_deleteButton(record)],
+        ),
+      ],
+    );
+  }
+
+  Widget _deleteButton(Json record) {
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: context.scheme.error,
+        side: BorderSide(color: context.scheme.error.withValues(alpha: 0.5)),
+      ),
+      onPressed: () => _delete(record),
+      icon: const Icon(Ph.trash, size: 14),
+      label: const Text('Delete'),
+    );
+  }
+
+  Widget _flatDetails(List<FieldDef> defs, Json record) {
     final c = context.colors;
     final labels = {for (final f in defs) f.id: f.label()};
     final entries =
@@ -313,7 +286,7 @@ class _RecordDialogState extends ConsumerState<RecordDialog> {
                 displayValue(e.value).isNotEmpty)
               (labels[e.key] ?? e.key, e.value),
         ]..sort((a, b) {
-          int rank(String k) => _priority.indexOf(
+          int rank(String k) => recordFormPriority.indexOf(
             labels.entries.where((l) => l.value == k).firstOrNull?.key ?? k,
           );
           final ra = rank(a.$1), rb = rank(b.$1);
@@ -339,37 +312,23 @@ class _RecordDialogState extends ConsumerState<RecordDialog> {
               ),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final colW = box.maxWidth >= 600
-                      ? (box.maxWidth - 24) / 2
-                      : box.maxWidth;
-                  return Wrap(
-                    spacing: 24,
-                    runSpacing: 16,
-                    children: [
-                      for (final e in entries)
-                        SizedBox(
-                          width: colW,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                e.$1,
-                                style: TextStyle(
-                                  color: c.muted,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              _valueView(e.$2),
-                            ],
-                          ),
-                        ),
-                    ],
-                  );
-                },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (i, e) in entries.indexed) ...[
+                    if (i > 0) const SizedBox(height: 16),
+                    Text(
+                      e.$1,
+                      style: TextStyle(
+                        color: c.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    _valueView(e.$2),
+                  ],
+                ],
               ),
             ),
           ],
@@ -383,17 +342,7 @@ class _RecordDialogState extends ConsumerState<RecordDialog> {
               label: const Text('Edit'),
             ),
             const Spacer(),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: context.scheme.error,
-                side: BorderSide(
-                  color: context.scheme.error.withValues(alpha: 0.5),
-                ),
-              ),
-              onPressed: () => _delete(record),
-              icon: const Icon(Ph.trash, size: 14),
-              label: const Text('Delete'),
-            ),
+            _deleteButton(record),
           ],
         ),
       ],
@@ -435,109 +384,6 @@ class _RecordDialogState extends ConsumerState<RecordDialog> {
     return SelectableText(
       displayValue(v),
       style: const TextStyle(fontSize: 14),
-    );
-  }
-
-  Widget _form(List<FieldDef> fields, Json record) {
-    _values ??= {for (final f in fields) f.id: FieldValue(f, record[f.id])};
-    final primary = fields.where((f) => _priority.contains(f.id)).toList();
-    final rest = fields.where((f) => !_priority.contains(f.id)).toList();
-    final shown = primary.isEmpty
-        ? fields
-        : [...primary, if (_showAll) ...rest];
-
-    return LayoutBuilder(
-      builder: (context, box) {
-        final twoCol = box.maxWidth >= 760;
-        final colW = twoCol ? (box.maxWidth - 48 - 24) / 2 : box.maxWidth - 48;
-        return Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(24),
-                children: [
-                  Wrap(
-                    spacing: 24,
-                    runSpacing: 20,
-                    children: [
-                      for (final f in shown)
-                        SizedBox(
-                          width: f.multilanguage || f.isTextArea || f.isMulti
-                              ? (twoCol ? colW : colW)
-                              : colW,
-                          child: FieldInput(
-                            value: _values![f.id]!,
-                            onChanged: () => setState(() {}),
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (primary.isNotEmpty && rest.isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () => setState(() => _showAll = !_showAll),
-                        icon: Icon(
-                          _showAll ? Ph.caretUp : Ph.caretDown,
-                          size: 12,
-                        ),
-                        label: Text(
-                          _showAll
-                              ? 'Fewer fields'
-                              : 'More fields (${rest.length})',
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: context.scheme.outlineVariant),
-                ),
-              ),
-              child: Row(
-                children: [
-                  FilledButton.icon(
-                    onPressed: _saving ? null : () => _save(fields),
-                    icon: _saving
-                        ? const SizedBox.square(
-                            dimension: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Ph.floppyDisk, size: 14),
-                    label: Text(widget.recordId == null ? 'Create' : 'Save'),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton(
-                    onPressed: _saving
-                        ? null
-                        : () => widget.recordId == null
-                              ? Navigator.pop(context)
-                              : setState(() {
-                                  _editing = false;
-                                  _values = null;
-                                }),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 16),
-                  if (_error != null)
-                    Expanded(
-                      child: Text(
-                        _error!,
-                        style: TextStyle(color: context.scheme.error),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 }

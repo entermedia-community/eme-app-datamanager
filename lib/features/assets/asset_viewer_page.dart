@@ -249,8 +249,9 @@ class _DataTab extends ConsumerWidget {
                     ref.invalidate(searchResultsProvider('asset'));
                     onDeleted();
                   } catch (e) {
-                    if (context.mounted)
+                    if (context.mounted) {
                       showMessage(context, '$e', error: true);
+                    }
                   }
                 },
                 icon: const Icon(Ph.trash, size: 14),
@@ -293,8 +294,14 @@ class _AssetDetails extends ConsumerWidget {
       List<(String, Object?)> rows, {
       VoidCallback? onEdit,
     }) {
+      final seen = <String>{};
       final visible = rows
-          .where((r) => r.$2 != null && displayValue(r.$2).isNotEmpty)
+          .where(
+            (r) =>
+                seen.add(r.$1) &&
+                r.$2 != null &&
+                displayValue(r.$2).isNotEmpty,
+          )
           .toList();
       if (visible.isEmpty) return const SizedBox.shrink();
       return Padding(
@@ -353,6 +360,18 @@ class _AssetDetails extends ConsumerWidget {
           ref.invalidate(recordProvider((type: 'asset', id: asset.id)));
         });
 
+    Object? fieldValue(FieldDef f) {
+      final v = asset[f.id];
+      if (v == null) return null;
+      if (f.id == 'filesize') return formatBytes(v);
+      if (f.id == 'width' && asset['height'] != null) {
+        return '$v × ${asset['height']} px';
+      }
+      if (f.id == 'height' && asset['width'] != null) return null;
+      return v;
+    }
+
+    final sections = ref.watch(viewSectionsProvider('asset'));
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -366,36 +385,25 @@ class _AssetDetails extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 22),
-          section('Details', [
-            ('Headline', asset['headline']),
-            ('Caption', asset['longcaption']),
-            ('Alt text', asset['alternatetext']),
-            ('Author', asset['author']),
-            ('Keywords', asset['keywords']),
-          ], onEdit: edit),
-          section('Status', [
-            ('Edit status', asset['editstatus']),
-            ('Owner', asset['owner']),
-            ('AI tags', asset['keywordsai']),
-            ('Semantic topics', asset['semantictopics']),
-            ('Language', asset['language']),
-          ]),
-          section('File', [
-            ('File name', asset['name']),
-            ('Type', asset['assettype']),
-            ('Format', asset['fileformat']),
-            ('Size', formatBytes(asset['filesize'])),
-            (
-              'Dimensions',
-              asset['width'] == null
-                  ? null
-                  : '${asset['width']} × ${asset['height']} px',
+          sections.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
             ),
-            ('Pages', asset['pages']),
-            ('Added', asset['assetaddeddate']),
-            ('Modified', asset['assetmodificationdate']),
-            ('Folders', asset['category']),
-          ]),
+            error: (e, _) => ErrorState(
+              error: e,
+              onRetry: () => ref.invalidate(viewSectionsProvider('asset')),
+            ),
+            data: (list) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (i, s) in list.indexed)
+                  section(s.view.name, [
+                    for (final f in s.fields) (f.label(), fieldValue(f)),
+                  ], onEdit: i == 0 ? edit : null),
+              ],
+            ),
+          ),
         ],
       ),
     );

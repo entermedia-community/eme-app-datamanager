@@ -174,6 +174,38 @@ class EmeRepository {
       ..sort((a, b) => a.ordering.compareTo(b.ordering));
   }
 
+  /// Views configured for [moduleId] from `module/<id>/views`, in view order.
+  /// [systemDefined] filters built-in (`true`) vs site-defined (`false`) views;
+  /// null returns both.
+  Future<List<EntityTab>> moduleViews(
+    String moduleId, {
+    bool? systemDefined,
+  }) async {
+    final res = await api.getJson(
+      'module/$moduleId/views',
+      query: {
+        if (systemDefined != null) 'systemdefined': '$systemDefined',
+      },
+    );
+    return [
+      for (final r in res['results'] as List? ?? const [])
+        if (r is Json) EntityTab(r),
+    ].where((t) => '${t.raw['deleted']}' != 'true').toList()
+      ..sort((a, b) => a.ordering.compareTo(b.ordering));
+  }
+
+  /// Fields shown by one view, in view order, from `module/<id>/viewfields`.
+  Future<List<FieldDef>> viewFields(String moduleId, String viewId) async {
+    final res = await api.getJson(
+      'module/$moduleId/viewfields',
+      query: {'view': viewId},
+    );
+    return [
+      for (final r in res['results'] as List? ?? const [])
+        if (r is Json) FieldDef(r),
+    ];
+  }
+
   Future<SearchResult> search(
     String module,
     SearchQuery q, {
@@ -320,8 +352,9 @@ class EmeRepository {
           );
       final r = res['response'] as Map? ?? const {};
       final newId = r['id'] ?? (res['data'] as Map?)?['id'];
-      if (newId == null)
+      if (newId == null) {
         throw ApiException('The server did not return the new record id');
+      }
       return '$newId';
     }
     final path = searchType == 'asset'

@@ -69,6 +69,27 @@ final entityTabsProvider = FutureProvider.family<List<EntityTab>, String>((
   return ref.watch(repositoryProvider).entityTabs(moduleId);
 });
 
+/// Detail sections of a module: its data views with the fields of each view,
+/// from `module/<id>/views?systemdefined=false` + `module/<id>/viewfields`.
+typedef ViewSection = ({EntityTab view, List<FieldDef> fields});
+
+final viewSectionsProvider = FutureProvider.family<List<ViewSection>, String>((
+  ref,
+  moduleId,
+) async {
+  ref.watch(_sessionKeyProvider);
+  final repo = ref.watch(repositoryProvider);
+  final views = await repo.moduleViews(moduleId, systemDefined: false);
+  final sections = <ViewSection>[];
+  for (final v in views) {
+    // Only field panels: entitymedia/submodule views list other records.
+    if (v.renderType != 'data' || v.renderTable != null) continue;
+    final fields = await repo.viewFields(moduleId, v.id);
+    if (fields.isNotEmpty) sections.add((view: v, fields: fields));
+  }
+  return sections;
+});
+
 final recordProvider = FutureProvider.family<Json, ({String type, String id})>((
   ref,
   key,

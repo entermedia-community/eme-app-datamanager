@@ -1,4 +1,7 @@
 
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
 import 'package:eme_data_app/core/api_client.dart';
 import 'package:eme_data_app/core/icons.dart';
 import 'package:eme_data_app/core/values.dart';
@@ -158,6 +161,87 @@ void main() {
     });
     test('returns null for HTML error pages', () {
       expect(ApiClient.decodeBody('<!doctype html><html>404</html>'), isNull);
+    });
+  });
+
+  group('module views API', () {
+    late List<RequestOptions> requests;
+    late EmeRepository repo;
+
+    setUp(() {
+      requests = [];
+      final dio = Dio(
+        BaseOptions(responseType: ResponseType.plain, validateStatus: (_) => true),
+      )..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (o, h) {
+              requests.add(o);
+              Map<String, dynamic> body;
+              if (o.path.endsWith('/module/asset/views')) {
+                body = {
+                  'response': {'status': 'ok'},
+                  'results': [
+                    {'id': 'assetstatus', 'name': 'Status', 'ordering': '15'},
+                    {
+                      'id': 'assetgeneral',
+                      'name': {'en': 'Details'},
+                      'ordering': '10',
+                    },
+                    {'id': 'assetold', 'ordering': '5', 'deleted': 'true'},
+                  ],
+                };
+              } else if (o.path.endsWith('/module/asset/viewfields')) {
+                body = o.queryParameters['view'] == 'assetgeneral'
+                    ? {
+                        'response': {'status': 'ok'},
+                        'results': [
+                          {'id': 'assettitle', 'name': 'Title'},
+                          {'id': 'headline'},
+                        ],
+                      }
+                    : {'response': {'status': 'notfound'}};
+              } else {
+                return h.resolve(
+                  Response(requestOptions: o, statusCode: 404, data: 'gone'),
+                );
+              }
+              return h.resolve(
+                Response(
+                  requestOptions: o,
+                  statusCode: 200,
+                  data: jsonEncode(body),
+                ),
+              );
+            },
+          ),
+        );
+      repo = EmeRepository(
+        ApiClient(
+          serverUrl: 'http://test',
+          headerSource: () async => const {},
+        )..dio.interceptors.addAll(dio.interceptors),
+      );
+    });
+
+    test('moduleViews sends systemdefined and sorts by ordering', () async {
+      final views = await repo.moduleViews('asset', systemDefined: false);
+      expect(requests.single.path, endsWith('/module/asset/views'));
+      expect(requests.single.queryParameters, {'systemdefined': 'false'});
+      expect(views.map((v) => v.id), ['assetgeneral', 'assetstatus']);
+      expect(views.first.name, 'Details');
+    });
+
+    test('moduleViews without filter omits the parameter', () async {
+      await repo.moduleViews('asset');
+      expect(requests.single.queryParameters, isEmpty);
+    });
+
+    test('viewFields keeps view order; unknown view gives no fields', () async {
+      final fields = await repo.viewFields('asset', 'assetgeneral');
+      expect(requests.single.queryParameters, {'view': 'assetgeneral'});
+      expect(fields.map((f) => f.id), ['assettitle', 'headline']);
+      expect(fields.first.label(), 'Title');
+      expect(await repo.viewFields('asset', 'nope'), isEmpty);
     });
   });
 

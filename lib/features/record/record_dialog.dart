@@ -188,12 +188,18 @@ class _RecordDialogState extends ConsumerState<RecordDialog> {
             children: [
               Container(
                 color: c.shell,
-                padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
+                padding: const EdgeInsets.fromLTRB(4, 12, 12, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
                       children: [
+                        IconButton(
+                          tooltip: 'Close',
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Ph.x, size: 15),
+                        ),
+                        const SizedBox(width: 4),
                         Icon(
                           moduleIcon(module, filled: true),
                           size: 16,
@@ -215,10 +221,7 @@ class _RecordDialogState extends ConsumerState<RecordDialog> {
                             ),
                           ),
                         ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(context),
-                          icon: const Icon(Ph.x, size: 15),
-                        ),
+                        const SizedBox(width: 8),
                       ],
                     ),
                     TabBar(
